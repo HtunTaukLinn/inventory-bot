@@ -426,3 +426,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+SyntaxError: unexpected character after line continuation character
