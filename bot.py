@@ -232,13 +232,12 @@ def main():
     init_db()
     app = Application.builder().token(BOT_TOKEN).build()
 
-    text_filter = filters.TEXT
     add_conv = ConversationHandler(
         entry_points=[CommandHandler("add", add_start)],
         states={
-            ADD_NAME: [MessageHandler(text_filter, add_name)],
-            ADD_QTY: [MessageHandler(text_filter, add_qty)],
-            ADD_PRICE: [MessageHandler(text_filter, add_price)],
+            ADD_NAME: [MessageHandler(filters.TEXT, add_name)],
+            ADD_QTY: [MessageHandler(filters.TEXT, add_qty)],
+            ADD_PRICE: [MessageHandler(filters.TEXT, add_price)],
         },
         fallbacks=[CommandHandler("cancel", cancel)],
     )
@@ -247,7 +246,7 @@ def main():
         entry_points=[CommandHandler("sell", sell_start)],
         states={
             SELL_PRODUCT: [CallbackQueryHandler(sell_product_selected, pattern="^sell_")],
-            SELL_QTY: [MessageHandler(text_filter, sell_qty)],
+            SELL_QTY: [MessageHandler(filters.TEXT, sell_qty)],
         },
         fallbacks=[CommandHandler("cancel", cancel)],
     )
