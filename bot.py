@@ -1,10 +1,7 @@
 import sqlite3
 from datetime import datetime
 from telegram import Update, ReplyKeyboardRemove, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.ext import (
-    Application, CommandHandler, MessageHandler, ConversationHandler,
-    CallbackQueryHandler, ContextTypes, filters
-)
+from telegram.ext import Application, CommandHandler, MessageHandler, ConversationHandler, CallbackQueryHandler, ContextTypes, filters
 
 BOT_TOKEN = "8989108800:AAEE0ZjlG-K4l7K8GsH-jwWuuRGNPN4h5dg"
 DB_FILE = "inventory.db"
@@ -14,21 +11,8 @@ ADD_NAME, ADD_QTY, ADD_PRICE, SELL_PRODUCT, SELL_QTY, DELETE_CONFIRM = range(6)
 def init_db():
     conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
-    c.execute("""CREATE TABLE IF NOT EXISTS products (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT UNIQUE NOT NULL,
-        quantity INTEGER NOT NULL DEFAULT 0,
-        price REAL NOT NULL DEFAULT 0,
-        created_at TEXT,
-        updated_at TEXT)""")
-    c.execute("""CREATE TABLE IF NOT EXISTS sales (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        product_id INTEGER,
-        product_name TEXT,
-        quantity INTEGER,
-        price REAL,
-        total REAL,
-        sold_at TEXT)""")
+    c.execute("CREATE TABLE IF NOT EXISTS products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL, quantity INTEGER NOT NULL DEFAULT 0, price REAL NOT NULL DEFAULT 0, created_at TEXT, updated_at TEXT)")
+    c.execute("CREATE TABLE IF NOT EXISTS sales (id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER, product_name TEXT, quantity INTEGER, price REAL, total REAL, sold_at TEXT)")
     conn.commit()
     conn.close()
 
@@ -40,8 +24,7 @@ def add_product(name, quantity, price):
         conn = get_connection()
         c = conn.cursor()
         now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        c.execute("INSERT INTO products (name, quantity, price, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-                  (name.strip(), quantity, price, now, now))
+        c.execute("INSERT INTO products (name, quantity, price, created_at, updated_at) VALUES (?, ?, ?, ?, ?)", (name.strip(), quantity, price, now, now))
         conn.commit()
         conn.close()
         return True
@@ -66,8 +49,7 @@ def update_stock(name, qty_change):
     if qty_change < 0:
         sold_qty = abs(qty_change)
         total = sold_qty * price
-        c.execute("INSERT INTO sales (product_id, product_name, quantity, price, total, sold_at) VALUES (?, ?, ?, ?, ?, ?)",
-                  (product_id, name.strip(), sold_qty, price, total, now))
+        c.execute("INSERT INTO sales (product_id, product_name, quantity, price, total, sold_at) VALUES (?, ?, ?, ?, ?, ?)", (product_id, name.strip(), sold_qty, price, total, now))
     conn.commit()
     conn.close()
     return True, f"အောင်မြင်ပါသည်\nလက်ကျန်: {new_qty}"
@@ -106,14 +88,7 @@ def get_recent_sales(limit=10):
     return rows
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    text = ("မင်္ဂလာပါ!\n\nInventory Bot\n\n"
-            "/add - Product အသစ်ထည့်\n"
-            "/sell - ရောင်းထုတ်\n"
-            "/stock - လက်ကျန် Stock ကြည့်\n"
-            "/list - Product စာရင်း\n"
-            "/sales - ရောင်းချမှု မှတ်တမ်း\n"
-            "/delete - Product ဖျက်\n"
-            "/cancel - ပယ်ဖျက်")
+    text = "မင်္ဂလာပါ!\n\nInventory Bot\n\n/add - Product အသစ်ထည့်\n/sell - ရောင်းထုတ်\n/stock - လက်ကျန် Stock ကြည့်\n/list - Product စာရင်း\n/sales - ရောင်းချမှု မှတ်တမ်း\n/delete - Product ဖျက်\n/cancel - ပယ်ဖျက်"
     await update.message.reply_text(text)
 
 async def add_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -167,9 +142,7 @@ async def sell_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not products:
         await update.message.reply_text("Product မရှိသေးပါ။ /add နဲ့ အရင်ထည့်ပါ။")
         return ConversationHandler.END
-    keyboard = []
-    for p in products:
-        keyboard.append([InlineKeyboardButton(f"{p[1]} (လက်ကျန်: {p[2]})", callback_data=f"sell_{p[1]}")])
+    keyboard = [[InlineKeyboardButton(f"{p[1]} (လက်ကျန်: {p[2]})", callback_data=f"sell_{p[1]}")] for p in products]
     await update.message.reply_text("ရောင်းမယ့် Product ကို ရွေးပါ:", reply_markup=InlineKeyboardMarkup(keyboard))
     return SELL_PRODUCT
 
@@ -236,9 +209,7 @@ async def delete_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not products:
         await update.message.reply_text("Product မရှိသေးပါ။")
         return ConversationHandler.END
-    keyboard = []
-    for p in products:
-        keyboard.append([InlineKeyboardButton(f"ဖျက်မည်: {p[1]}", callback_data=f"del_{p[1]}")])
+    keyboard = [[InlineKeyboardButton(f"ဖျက်မည်: {p[1]}", callback_data=f"del_{p[1]}")] for p in products]
     await update.message.reply_text("ဖျက်မယ့် Product ကို ရွေးပါ:", reply_markup=InlineKeyboardMarkup(keyboard))
     return DELETE_CONFIRM
 
@@ -261,12 +232,13 @@ def main():
     init_db()
     app = Application.builder().token(BOT_TOKEN).build()
 
+    text_filter = filters.TEXT & \~filters.COMMAND
     add_conv = ConversationHandler(
         entry_points=[CommandHandler("add", add_start)],
         states={
-            ADD_NAME: [MessageHandler(filters.TEXT & \~filters.COMMAND, add_name)],
-            ADD_QTY: [MessageHandler(filters.TEXT & \~filters.COMMAND, add_qty)],
-            ADD_PRICE: [MessageHandler(filters.TEXT & \~filters.COMMAND, add_price)],
+            ADD_NAME: [MessageHandler(text_filter, add_name)],
+            ADD_QTY: [MessageHandler(text_filter, add_qty)],
+            ADD_PRICE: [MessageHandler(text_filter, add_price)],
         },
         fallbacks=[CommandHandler("cancel", cancel)],
     )
@@ -275,7 +247,7 @@ def main():
         entry_points=[CommandHandler("sell", sell_start)],
         states={
             SELL_PRODUCT: [CallbackQueryHandler(sell_product_selected, pattern="^sell_")],
-            SELL_QTY: [MessageHandler(filters.TEXT & \~filters.COMMAND, sell_qty)],
+            SELL_QTY: [MessageHandler(text_filter, sell_qty)],
         },
         fallbacks=[CommandHandler("cancel", cancel)],
     )
