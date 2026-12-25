@@ -6,30 +6,50 @@ from telegram.ext import Application, CommandHandler, MessageHandler, Conversati
 BOT_TOKEN = "8989108800:AAEE0ZjlG-K4l7K8GsH-jwWuuRGNPN4h5dg"
 DB_FILE = "inventory.db"
 
-ADD_NAME, ADD_QTY, ADD_PRICE, SELL_PRODUCT, SELL_QTY, DELETE_CONFIRM = range(6)
+(ADD_NAME, ADD_QTY, ADD_PRICE, ADD_PHOTO,
+ SELL_PRODUCT, SELL_QTY,
+ EDIT_PRODUCT, EDIT_QTY, EDIT_PRICE, EDIT_PHOTO,
+ DELETE_CONFIRM) = range(11)
 
 def init_db():
     conn = sqlite3.connect(DB_FILE)
     c = conn.cursor()
-    c.execute("CREATE TABLE IF NOT EXISTS products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL, quantity INTEGER NOT NULL DEFAULT 0, price REAL NOT NULL DEFAULT 0, created_at TEXT, updated_at TEXT)")
+    c.execute("CREATE TABLE IF NOT EXISTS products (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL, quantity INTEGER NOT NULL DEFAULT 0, price REAL NOT NULL DEFAULT 0, photo_file_id TEXT, created_at TEXT, updated_at TEXT)")
     c.execute("CREATE TABLE IF NOT EXISTS sales (id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER, product_name TEXT, quantity INTEGER, price REAL, total REAL, sold_at TEXT)")
+    try:
+        c.execute("ALTER TABLE products ADD COLUMN photo_file_id TEXT")
+    except:
+        pass
     conn.commit()
     conn.close()
 
 def get_connection():
     return sqlite3.connect(DB_FILE)
 
-def add_product(name, quantity, price):
+def add_product(name, quantity, price, photo_file_id=None):
     try:
         conn = get_connection()
         c = conn.cursor()
         now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        c.execute("INSERT INTO products (name, quantity, price, created_at, updated_at) VALUES (?, ?, ?, ?, ?)", (name.strip(), quantity, price, now, now))
+        c.execute("INSERT INTO products (name, quantity, price, photo_file_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)", (name.strip(), quantity, price, photo_file_id, now, now))
         conn.commit()
         conn.close()
         return True
     except:
         return False
+
+def update_product(name, quantity, price, photo_file_id=None):
+    conn = get_connection()
+    c = conn.cursor()
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    if photo_file_id:
+        c.execute("UPDATE products SET quantity = ?, price = ?, photo_file_id = ?, updated_at = ? WHERE name = ?", (quantity, price, photo_file_id, now, name.strip()))
+    else:
+        c.execute("UPDATE products SET quantity = ?, price = ?, updated_at = ? WHERE name = ?", (quantity, price, now, name.strip()))
+    success = c.rowcount > 0
+    conn.commit()
+    conn.close()
+    return success
 
 def update_stock(name, qty_change):
     conn = get_connection()
@@ -57,7 +77,7 @@ def update_stock(name, qty_change):
 def get_all_products():
     conn = get_connection()
     c = conn.cursor()
-    c.execute("SELECT id, name, quantity, price FROM products ORDER BY name")
+    c.execute("SELECT id, name, quantity, price, photo_file_id FROM products ORDER BY name")
     rows = c.fetchall()
     conn.close()
     return rows
@@ -65,7 +85,7 @@ def get_all_products():
 def get_product(name):
     conn = get_connection()
     c = conn.cursor()
-    c.execute("SELECT id, name, quantity, price FROM products WHERE name = ?", (name.strip(),))
+    c.execute("SELECT id, name, quantity, price, photo_file_id FROM products WHERE name = ?", (name.strip(),))
     row = c.fetchone()
     conn.close()
     return row
@@ -88,7 +108,7 @@ def get_recent_sales(limit=10):
     return rows
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    text = "မင်္ဂလာပါ!\n\nInventory Bot\n\n/add - Product အသစ်ထည့်\n/sell - ရောင်းထုတ်\n/stock - လက်ကျန် Stock ကြည့်\n/list - Product စာရင်း\n/sales - ရောင်းချမှု မှတ်တမ်း\n/delete - Product ဖျက်\n/cancel - ပယ်ဖျက်"
+    text = "မင်္ဂလာပါ!\n\nInventory Bot\n\n/add - Product အသစ်ထည့်\n/edit - Product ပြင်ဆင်\n/sell - ရောင်းထုတ်\n/stock - လက်ကျန် Stock ကြည့်\n/list - Product စာရင်း\n/sales - ရောင်းချမှု မှတ်တမ်း\n/delete - Product ဖျက်\n/cancel - ပယ်ဖျက်"
     await update.message.reply_text(text)
 
 async def add_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -100,9 +120,8 @@ async def add_name(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not name:
         await update.message.reply_text("အမည် ထည့်ပါ:")
         return ADD_NAME
-    existing = get_product(name)
-    if existing:
-        await update.message.reply_text(f"{name} ရှိပြီးသားပါ။ လက်ကျန်: {existing[2]}\nအမည်အသစ် ရိုက်ပါ သို့မဟုတ် /cancel")
+    if get_product(name):
+        await update.message.reply_text(f"{name} ရှိပြီးသားပါ။ အမည်အသစ် ရိုက်ပါ သို့မဟုတ် /cancel")
         return ADD_NAME
     context.user_data["add_name"] = name
     await update.message.reply_text(f"အမည်: {name}\n\nအရေအတွက် ရိုက်ထည့်ပါ:")
@@ -128,19 +147,122 @@ async def add_price(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except:
         await update.message.reply_text("စျေးနှုန်း ဂဏန်းနဲ့ ရိုက်ပါ:")
         return ADD_PRICE
+    context.user_data["add_price"] = price
+    await update.message.reply_text("ပုံ ပို့ပါ\n(ပုံမထည့်ချင်ရင် /skip ရိုက်ပါ)")
+    return ADD_PHOTO
+
+async def add_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    photo_file_id = None
+    if update.message.photo:
+        photo_file_id = update.message.photo[-1].file_id
     name = context.user_data["add_name"]
     qty = context.user_data["add_qty"]
-    if add_product(name, qty, price):
+    price = context.user_data["add_price"]
+    if add_product(name, qty, price, photo_file_id):
+        text = f"ထည့်ပြီးပါပြီ\n\n{name}\nအရေအတွက်: {qty}\nစျေး: {price:,.0f} ကျပ်"
+        if photo_file_id:
+            await update.message.reply_photo(photo=photo_file_id, caption=text)
+        else:
+            await update.message.reply_text(text)
+    else:
+        await update.message.reply_text("ထည့်လို့ မရပါ")
+    context.user_data.clear()
+    return ConversationHandler.END
+
+async def add_photo_skip(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    name = context.user_data["add_name"]
+    qty = context.user_data["add_qty"]
+    price = context.user_data["add_price"]
+    if add_product(name, qty, price, None):
         await update.message.reply_text(f"ထည့်ပြီးပါပြီ\n\n{name}\nအရေအတွက်: {qty}\nစျေး: {price:,.0f} ကျပ်")
     else:
         await update.message.reply_text("ထည့်လို့ မရပါ")
     context.user_data.clear()
     return ConversationHandler.END
 
+async def edit_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    products = get_all_products()
+    if not products:
+        await update.message.reply_text("Product မရှိသေးပါ။")
+        return ConversationHandler.END
+    keyboard = [[InlineKeyboardButton(f"{p[1]} (လက်ကျန်: {p[2]})", callback_data=f"edit_{p[1]}")] for p in products]
+    await update.message.reply_text("ပြင်မယ့် Product ကို ရွေးပါ:", reply_markup=InlineKeyboardMarkup(keyboard))
+    return EDIT_PRODUCT
+
+async def edit_product_selected(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    name = query.data.replace("edit_", "", 1)
+    product = get_product(name)
+    if not product:
+        await query.edit_message_text("Product မတွေ့ပါ")
+        return ConversationHandler.END
+    context.user_data["edit_name"] = name
+    text = f"{name}\nလက်ရှိ အရေအတွက်: {product[2]}\nလက်ရှိ စျေး: {product[3]:,.0f} ကျပ်\n\nအရေအတွက် အသစ် ရိုက်ထည့်ပါ:"
+    if product[4]:
+        await query.message.reply_photo(photo=product[4], caption=text)
+        await query.delete_message()
+    else:
+        await query.edit_message_text(text)
+    return EDIT_QTY
+
+async def edit_qty(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    try:
+        qty = int(update.message.text.strip())
+        if qty < 0:
+            raise ValueError
+    except:
+        await update.message.reply_text("အရေအတွက် ဂဏန်းနဲ့ ရိုက်ပါ:")
+        return EDIT_QTY
+    context.user_data["edit_qty"] = qty
+    await update.message.reply_text(f"အရေအတွက် အသစ်: {qty}\n\nစျေးနှုန်း အသစ် ရိုက်ထည့်ပါ:")
+    return EDIT_PRICE
+
+async def edit_price(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    try:
+        price = float(update.message.text.strip().replace(",", ""))
+        if price < 0:
+            raise ValueError
+    except:
+        await update.message.reply_text("စျေးနှုန်း ဂဏန်းနဲ့ ရိုက်ပါ:")
+        return EDIT_PRICE
+    context.user_data["edit_price"] = price
+    await update.message.reply_text("ပုံ အသစ် ပို့ပါ\n(ပုံမပြောင်းချင်ရင် /skip ရိုက်ပါ)")
+    return EDIT_PHOTO
+
+async def edit_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    photo_file_id = None
+    if update.message.photo:
+        photo_file_id = update.message.photo[-1].file_id
+    name = context.user_data["edit_name"]
+    qty = context.user_data["edit_qty"]
+    price = context.user_data["edit_price"]
+    if update_product(name, qty, price, photo_file_id):
+        text = f"ပြင်ပြီးပါပြီ\n\n{name}\nအရေအတွက်: {qty}\nစျေး: {price:,.0f} ကျပ်"
+        if photo_file_id:
+            await update.message.reply_photo(photo=photo_file_id, caption=text)
+        else:
+            await update.message.reply_text(text)
+    else:
+        await update.message.reply_text("ပြင်လို့ မရပါ")
+    context.user_data.clear()
+    return ConversationHandler.END
+
+async def edit_photo_skip(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    name = context.user_data["edit_name"]
+    qty = context.user_data["edit_qty"]
+    price = context.user_data["edit_price"]
+    if update_product(name, qty, price, None):
+        await update.message.reply_text(f"ပြင်ပြီးပါပြီ\n\n{name}\nအရေအတွက်: {qty}\nစျေး: {price:,.0f} ကျပ်")
+    else:
+        await update.message.reply_text("ပြင်လို့ မရပါ")
+    context.user_data.clear()
+    return ConversationHandler.END
+
 async def sell_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     products = get_all_products()
     if not products:
-        await update.message.reply_text("Product မရှိသေးပါ။ /add နဲ့ အရင်ထည့်ပါ။")
+        await update.message.reply_text("Product မရှိသေးပါ။")
         return ConversationHandler.END
     keyboard = [[InlineKeyboardButton(f"{p[1]} (လက်ကျန်: {p[2]})", callback_data=f"sell_{p[1]}")] for p in products]
     await update.message.reply_text("ရောင်းမယ့် Product ကို ရွေးပါ:", reply_markup=InlineKeyboardMarkup(keyboard))
@@ -156,7 +278,12 @@ async def sell_product_selected(update: Update, context: ContextTypes.DEFAULT_TY
         return ConversationHandler.END
     context.user_data["sell_name"] = name
     context.user_data["sell_price"] = product[3]
-    await query.edit_message_text(f"{name}\nလက်ကျန်: {product[2]}\nစျေး: {product[3]:,.0f} ကျပ်\n\nရောင်းမယ့် အရေအတွက် ရိုက်ထည့်ပါ:")
+    text = f"{name}\nလက်ကျန်: {product[2]}\nစျေး: {product[3]:,.0f} ကျပ်\n\nရောင်းမယ့် အရေအတွက် ရိုက်ထည့်ပါ:"
+    if product[4]:
+        await query.message.reply_photo(photo=product[4], caption=text)
+        await query.delete_message()
+    else:
+        await query.edit_message_text(text)
     return SELL_QTY
 
 async def sell_qty(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -182,14 +309,12 @@ async def stock(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not products:
         await update.message.reply_text("Product မရှိသေးပါ။")
         return
-    text = "လက်ကျန် Stock\n\n"
-    total_value = 0
     for p in products:
-        value = p[2] * p[3]
-        total_value += value
-        text += f"• {p[1]}\n  လက်ကျန်: {p[2]} | စျေး: {p[3]:,.0f} ကျပ်\n  တန်ဖိုး: {value:,.0f} ကျပ်\n\n"
-    text += f"စုစုပေါင်း တန်ဖိုး: {total_value:,.0f} ကျပ်"
-    await update.message.reply_text(text)
+        text = f"{p[1]}\nလက်ကျန်: {p[2]}\nစျေး: {p[3]:,.0f} ကျပ်\nတန်ဖိုး: {p[2]*p[3]:,.0f} ကျပ်"
+        if p[4]:
+            await update.message.reply_photo(photo=p[4], caption=text)
+        else:
+            await update.message.reply_text(text)
 
 async def list_products(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await stock(update, context)
@@ -238,6 +363,24 @@ def main():
             ADD_NAME: [MessageHandler(filters.TEXT, add_name)],
             ADD_QTY: [MessageHandler(filters.TEXT, add_qty)],
             ADD_PRICE: [MessageHandler(filters.TEXT, add_price)],
+            ADD_PHOTO: [
+                MessageHandler(filters.PHOTO, add_photo),
+                CommandHandler("skip", add_photo_skip),
+            ],
+        },
+        fallbacks=[CommandHandler("cancel", cancel)],
+    )
+
+    edit_conv = ConversationHandler(
+        entry_points=[CommandHandler("edit", edit_start)],
+        states={
+            EDIT_PRODUCT: [CallbackQueryHandler(edit_product_selected, pattern="^edit_")],
+            EDIT_QTY: [MessageHandler(filters.TEXT, edit_qty)],
+            EDIT_PRICE: [MessageHandler(filters.TEXT, edit_price)],
+            EDIT_PHOTO: [
+                MessageHandler(filters.PHOTO, edit_photo),
+                CommandHandler("skip", edit_photo_skip),
+            ],
         },
         fallbacks=[CommandHandler("cancel", cancel)],
     )
@@ -265,6 +408,7 @@ def main():
     app.add_handler(CommandHandler("list", list_products))
     app.add_handler(CommandHandler("sales", sales_history))
     app.add_handler(add_conv)
+    app.add_handler(edit_conv)
     app.add_handler(sell_conv)
     app.add_handler(delete_conv)
     app.add_handler(CommandHandler("cancel", cancel))
