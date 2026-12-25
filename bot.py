@@ -232,7 +232,7 @@ def main():
     init_db()
     app = Application.builder().token(BOT_TOKEN).build()
 
-    text_filter = filters.TEXT & \~filters.COMMAND
+    text_filter = filters.TEXT &\~filters.COMMAND
     add_conv = ConversationHandler(
         entry_points=[CommandHandler("add", add_start)],
         states={
